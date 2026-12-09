@@ -1,0 +1,28 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Edit(./.env)",
+      "Edit(./.env.*)",
+      "Read(./broadcast/**)",
+      "Read(./verify.json)",
+      "Read(~/.foundry/keystores/**)",
+      "Edit(~/.foundry/keystores/**)",
+      "Bash(cat .env*)",
+      "Bash(cat ./.env*)",
+      "Bash(less .env*)",
+      "Bash(head .env*)",
+      "Bash(tail .env*)",
+      "Bash(grep * .env*)",
+      "Bash(source .env*)",
+      "Bash(cat ~/.foundry/keystores/*)",
+      "Bash(ls ~/.foundry/keystores*)",
+      "Bash(cast wallet import*)",
+      "Bash(cast wallet new*)",
+      "Bash(cast wallet private-key*)",
+      "Bash(cast wallet decrypt-keystore*)",
+      "Bash(cast wallet derive*)"
+    ]
+  }
+}

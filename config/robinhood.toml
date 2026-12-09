@@ -1,0 +1,70 @@
+# h-trap deployment config: Robinhood Chain mainnet (Arbitrum Orbit, ~0.12 s blocks).
+# One file per network, the same code everywhere: the scripts pick this file by chain id
+# (script/h-trap/LFTrapBase.sol). Deployed addresses go to deployments/robinhood.json.
+# Uniswap addresses: Uniswap v4 deployments page and github.com/Uniswap/sdks (sdk-core
+# addresses.ts, universal-router-sdk constants.ts); all checked on chain on 2026-11-28.
+
+[network]
+name = "robinhood"
+chain_id = 4663
+
+[uniswap]
+pool_manager = "0x8366a39CC670B4001A1121B8F6A443A643e40951"
+position_manager = "0x58daec3116aae6D93017bAAea7749052E8a04fA7"
+quoter = "0x8Dc178eFB8111BB0973Dd9d722ebeFF267c98F94"
+permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+# wrapped ETH: a WETH pool is not the native ETH pool the Uniswap interface uses in v4
+weth = "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73"
+# the Universal Router version for scripted swaps (v2.1.2)
+universal_router = "0x204FAca1764B154221e35c0d20aBb3c525710498"
+# A new bot registry protects these: the module never gives them a bot verdict, whoever
+# lists them. Every Universal Router version on this chain, and the PositionManager.
+protected = [
+  "0x8876789976dEcBfCbBbe364623C63652db8C0904", # Universal Router 2.1.1
+  "0x204FAca1764B154221e35c0d20aBb3c525710498", # Universal Router 2.1.2
+  "0x58daec3116aae6D93017bAAea7749052E8a04fA7", # PositionManager
+]
+
+[chain]
+# ArbSys precompile: the hook and the module count L2 blocks
+arb_sys = "0x0000000000000000000000000000000000000064"
+# TODO(owner): Chainlink L2 sequencer uptime feed for Robinhood Chain, if Chainlink publishes
+# one. Zero: the Chainlink signal (off by default) can't notice a sequencer outage.
+sequencer_feed = "0x0000000000000000000000000000000000000000"
+
+[roles]
+# Owns the hook, the module and the registry. The owner's decision (2026-12-09): the deployer
+# (keystore account lf-dplr). Zero would also mean the deployer, but then a run that sends
+# nothing (the salt mining) depends on --sender; an explicit address doesn't.
+owner = "0xdAbD0DD280b1f43F9C633169938B9d1b9183D319"
+# Gets the base fee and the treasury share of penalties. Fixed forever in the hook, must
+# accept native ETH (an EOA does). Required.
+treasury = "0xE31CaA17A5cc711E2f800c536B52bcd789b46717"
+# Hot key allowed to list Mev bots (they count 1 hour later). Zero: none.
+maintainer = "0x0000000000000000000000000000000000000000"
+
+[hook]
+# anti-JIT window, L2 blocks (5,000 x 0.12 s = ~10 min, as on Ethereum; at most 7,200)
+donate_interval = 5000
+# gas budget of every module call (50,000 to 2,000,000)
+module_gas = 300000
+# chain blocks per guard block (1 to 1,000): 100 x 0.12 s = ~12 s, about one Ethereum block,
+# so a back leg can't escape the guard by waiting two blocks (0.24 s)
+guard_blocks = 100
+# A pool can only be created with this hook if it holds native ETH (always allowed) or one of
+# these tokens. Fixed forever in the hook. Checked on chain (code, symbol, decimals) 2026-12-09.
+# Robinhood lists WETH and USDG as its tokens (docs.robinhood.com/chain/contracts); USDG is
+# also in Paxos's list. No issuer-native USDC or USDT exists on this chain yet: the two below
+# are the canonical-bridge versions (L2 Gateway Router calculateL2TokenAddress of the Ethereum
+# token, l1Address() matches). XAUt and ARB are not deployed on Robinhood Chain.
+quote_tokens = [
+  "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73", # WETH
+  "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", # USDG (Paxos, native)
+  "0x80e0e24718dbFcad49ECAA6F1e6C89A190586cA8", # USDC (bridged from Ethereum)
+  "0xE246BC49b0598d7Cd9f0eAD48B885034f1254380", # USDT (bridged from Ethereum)
+]
+
+[module]
+# sandwich window, L2 blocks (200 x 0.12 s = ~24 s): the module sees at least as far back as the
+# guard (two guard blocks of 100). Ethereum uses 3 blocks (~36 s).
+window_blocks = 200

@@ -1,0 +1,68 @@
+# h-trap deployment config: Ethereum mainnet.
+# One file per network, the same code everywhere: the scripts pick this file by chain id
+# (script/h-trap/LFTrapBase.sol). Deployed addresses go to deployments/ethereum.json.
+# Uniswap addresses: Uniswap v4 deployments page and github.com/Uniswap/sdks (sdk-core
+# addresses.ts, universal-router-sdk constants.ts); all checked on chain on 2026-11-28.
+
+[network]
+name = "ethereum"
+chain_id = 1
+
+[uniswap]
+pool_manager = "0x000000000004444c5dc75cB358380D2e3dE08A90"
+position_manager = "0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e"
+quoter = "0x52F0E24D1c21C8A0cB1e5a5dD6198556BD9E1203"
+permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+# wrapped ETH: a WETH pool is not the native ETH pool the Uniswap interface uses in v4
+weth = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+# the Universal Router version for scripted swaps (v2.0, the version the integration tests run against)
+universal_router = "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"
+# A new bot registry protects these: the module never gives them a bot verdict, whoever
+# lists them. Every Universal Router version that can reach v4 pools, and the PositionManager.
+protected = [
+  "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af", # Universal Router 2.0
+  "0x4C82D1fBFe28C977cBB58D8C7FF8FCF9F70a2cCA", # Universal Router 2.1.1
+  "0x23617e59A5925b2A4Bf75d73ff6711cD0b29De85", # Universal Router 2.1.2
+  "0xab863E752Bf67D8DCDD929EaAe9Be9dc83Fb3BbB", # Universal Router 2.2.0
+  "0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e", # PositionManager
+]
+
+[chain]
+# ArbSys precompile on Arbitrum chains (L2 block numbers); zero on Ethereum (block.number)
+arb_sys = "0x0000000000000000000000000000000000000000"
+# Chainlink L2 sequencer uptime feed; none on Ethereum
+sequencer_feed = "0x0000000000000000000000000000000000000000"
+
+[roles]
+# Owns the hook, the module and the registry. The owner's decision (2026-12-09): the deployer
+# (keystore account lf-dplr). Zero would also mean the deployer, but then a run that sends
+# nothing (the salt mining) depends on --sender; an explicit address doesn't.
+owner = "0xdAbD0DD280b1f43F9C633169938B9d1b9183D319"
+# Gets the base fee and the treasury share of penalties. Fixed forever in the hook, must
+# accept native ETH (an EOA does). Required.
+treasury = "0xE31CaA17A5cc711E2f800c536B52bcd789b46717"
+# Hot key allowed to list Mev bots (they count 1 hour later). Zero: none.
+maintainer = "0x0000000000000000000000000000000000000000"
+
+[hook]
+# anti-JIT window, blocks (50 x 12 s = ~10 min; at most 7,200)
+donate_interval = 50
+# gas budget of every module call (50,000 to 2,000,000)
+module_gas = 300000
+# chain blocks per guard block (1 to 1,000): the guard holds a swap to the open price of its
+# guard block and of the one before
+guard_blocks = 1
+# A pool can only be created with this hook if it holds native ETH (always allowed) or one of
+# these tokens. Fixed forever in the hook. All checked on chain (symbol, decimals) on 2026-12-03.
+quote_tokens = [
+  "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2", # WETH
+  "0xdAC17F958D2ee523a2206206994597C13D831ec7", # USDT
+  "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48", # USDC
+  "0x68749665FF8D2d112Fa859AA293F07A622782F38", # XAUt (Tether Gold)
+  "0xB50721BCf8d664c30412Cfbc6cf7a15145234ad1", # ARB
+  "0xe343167631d89B6Ffc58B88d6b7fB0228795491D", # USDG (Global Dollar)
+]
+
+[module]
+# sandwich window, blocks (3 x 12 s = ~36 s; false positives measured in LFTrapFalsePositives.t.sol)
+window_blocks = 3

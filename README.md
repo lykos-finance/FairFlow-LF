@@ -17,6 +17,14 @@ All execution logic resides in a single verified smart contract. The protocol co
 - **Non-Blocking Anti-JIT.** Exiting or collecting within `jitWindow` blocks of an add (`50` on Ethereum, `500` on Robinhood Chain) forfeits only MEV stream rewards vested since that add back to the pool stream. LP principal and standard Uniswap LP fees are never reduced or delayed.
 - **Permissionless Pools & On-Chain Telemetry.** Any token pair may initialize with the hook (`beforeInitialize` is disabled). Counters, `uint256` totals, structured events, and stateless `FairFlowLens` views expose full pool accounting on chain.
 
+## Live Deployments
+
+| Network | `FairFlowHook` (`0x05c5`) | `FairFlowLens` | Active Pool |
+|---|---|---|---|
+| **Robinhood Chain** (`4663`) | `0x82B7181201eFddE2a352ca5Cb5f802A2B674c5c5` ([Sourcify exact match](https://repo.sourcify.dev/4663/0x82B7181201eFddE2a352ca5Cb5f802A2B674c5c5)) | `0xc220090864b1AC465E0C49025BeB5EbfC6bB16f8` ([Sourcify exact match](https://repo.sourcify.dev/4663/0xc220090864b1AC465E0C49025BeB5EbfC6bB16f8)) | `ETH/USDG` (0.25%): `0x92cc3a56b56e00b207b4f48e9016ee8ba172a3087ab9b2349ef09c9c07a359c5` |
+
+Deployment manifest: [deployments/robinhood.json](deployments/robinhood.json).
+
 ## Documentation
 
 - [docs/fairflow-lf/DESIGN.md](docs/fairflow-lf/DESIGN.md): fee schedule, MEV allocation, LP vesting stream, empirical bot economics, gas benchmarks, events, and core invariants.

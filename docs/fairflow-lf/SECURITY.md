@@ -1,0 +1,55 @@
+# Security Specification — FairFlow-LF (`FairFlowHook`)
+
+This document defines the trust model, verified security invariants, test coverage, and known operational trade-offs for **FairFlow-LF** (`FairFlowHook`), developed by [lykos.finance](https://lykos.finance/) ([Telegram](https://t.me/LykosFinance) | [X](https://x.com/LykosFinance)). For fee mechanics, bot economics, and gas measurements, see [DESIGN.md](DESIGN.md).
+
+## 1. Architecture and Access Control
+
+| Contract | Responsibility | Custody of Funds |
+|---|---|---|
+| `FairFlowHook` | Single self-contained, immutable hook: base fee, `FairFlowGuard`, per-pool launch decay, anti-LVR volatility surge, 24-hour LP reward stream, and treasury accounting | ERC-6909 claims in `PoolManager` (treasury balances, unvested LP reward streams, and vested uncollected LP rewards) |
+| `FairFlowLens` | Stateless, ownerless read-only helper for dashboards and LP interfaces | None |
+
+Both contracts are fully source-available (`BUSL-1.1`; see [LICENSE](../../LICENSE)) and verified on block explorers. The codebase contains no external detection modules, no address registries or blacklists, no external price oracles, no `tx.origin` or `tx.gasprice` checks, no upgradeable proxies, and no inline `assembly`.
+
+### Immutable Deployment Parameters
+
+- `treasury`: fixed recipient for all base fees and treasury MEV allocations (validated by the deployment script to accept native ETH).
+- `arbSys`: `address(0)` on Ethereum (`block.number`); precompile `0x64` on Arbitrum Orbit chains such as Robinhood Chain (`ArbSys.arbBlockNumber()` with fallback to `block.number`).
+- `jitWindow`: anti-JIT reward-forfeit window (`1..7,200` blocks; `50` on Ethereum, `500` on Robinhood Chain). Never delays or blocks liquidity exits.
+- `guardBlocks`: chain blocks per guard window (`1..1,000`; `1` on Ethereum and `1` on Robinhood Chain).
+- Protocol constants: `BASE_FEE_PIPS = 2_000` (0.2% cap), `LAUNCH_FEE_MAX = 50_000` (5% initial surcharge), `LAUNCH_WINDOW = 10 minutes`, `SURGE_THRESHOLD = 50` ticks (~0.5%), `SURGE_SPAN = 400` ticks, `SURGE_FEE_MAX = 10_000` (1%), `LP_BPS = 6_500` (65% LP / 35% treasury), `LP_STREAM = 24 hours`, and `LP_STREAM_MIN = 12 hours`.
+
+### Role Matrix
+
+| Role | Permitted Actions | Prohibited Actions |
+|---|---|---|
+| Hook Owner (`Ownable2Step`) | Call `setPoolBaseFee(pool, feePips)` within `0..0.2%`; once a pool's first swap executes (`launchAt != 0`), reductions only (`BaseFeeOnlyDown`) | Exceed `0.2%` or raise a pool's base fee after its first executed swap; reset `launchAt`; modify launch, surge, or split constants; blacklist or gate any wallet or pool; pause swaps or LP withdrawals; upgrade contract logic; access LP principal, LP fees, LP rewards, or alter `treasury` |
+| Any Caller | Call `withdrawTreasury(currency)` to transfer accrued ERC-6909 claims to the immutable `treasury` | Redirect treasury funds to any other address |
+
+Operational guidance: transfer ownership via two-step `Ownable2Step` to a multisig wallet if future per-pool base fee reductions are anticipated, or renounce ownership to make all fee parameters permanently immutable.
+
+## 2. Verified Security Guarantees
+
+| Guarantee | Enforcement Mechanism | Verification Tests |
+|---|---|---|
+| LP principal and Uniswap LP fees can never be reduced or locked | `afterAddLiquidityReturnDelta` is disabled (`false`); `afterRemoveLiquidityReturnDelta` returns strictly non-positive deltas `(-paid0, -paid1)` (payout-only). No custom reverts exist on liquidity callbacks. | `testFuzz_safety_lpAlwaysGetsPrincipalAndFees` (256 runs across 6 range profiles, inside and outside `jitWindow`), `test_jitExit_forfeitsOnlyNewMevRewards_neverBlocksPrincipalOrFees`, `test_pm_collectInsideJitWindow_succeedsWithPoolFees`, `test_pm_burnOneSidedInsideJitWindow_succeedsImmediately` |
+| ERC-6909 solvency across all state transitions | Hook claim balances in `PoolManager` always cover `treasuryOwed + (toLps - lpPaid)`; `Totals` fields use `uint256`, eliminating `uint128` saturation risk. | `testFuzz_claimsAccounting` (256 randomized multi-action sequences) |
+| Strict cross-pool reward isolation | LP payouts are capped by each pool's own `uint256` `toLps - lpPaid`, preventing any pool from drawing against treasury balances or another pool sharing the same currency. | `test_poolIsolation_lpPayoutCappedByOwnPoolRewards` |
+| Deterministic `V4Quoter` parity for ordinary swaps, batch solvers, launch swaps, and surge swaps | Single-block `FairFlowGuard`, 50-tick surge deadband, and zero `tx.origin`, `tx.gasprice`, or transient-delta cycle penalties guarantee 1:1 execution parity with `V4Quoter`. | `test_ordinarySwap_paysExactBaseFeeToTreasury`, `test_exactOut_baseFeeOnInput`, `test_guard_sameDirectionNotCharged`, `test_guard_nextBlockReversalHasZeroFalsePositives`, `test_batchSolver_oppositeSwapsInSameUnlock_zeroFalsePositive`, `test_prepayRouter_zeroFalsePositive`, `test_ur_ordinarySwap_matchesV4QuoterExactly`, `test_ur_nextBlockReversal_matchesQuoteExactly`, `test_ur_largeSurgeSwap_matchesV4QuoterExactly`, `test_ur_firstSwapOnNewPool_quotesExactLaunchFee` |
+| Same-block reversals never incur a punitive surcharge below `blockOpen` | `FairFlowGuard` captures only surplus execution above `blockOpen`; `surgeFee` is bypassed when `guard > 0`; exact-input `base` is computed on `min(gross, target)`, ensuring reversals always receive at least `99.8%` of `blockOpen`. | `test_guard_sameBlockReversalCapturedBackToBlockOpen`, `test_guard_exactOutReversalHeldToBlockOpen`, `test_ur_sameBlockReversal_revertsOnSlippageLimit` |
+| Same-block sandwich attacks are unprofitable regardless of wallet splitting | Back-leg execution cannot beat `blockOpen`, while front legs exceeding 50 ticks also incur anti-LVR surge fees. Both single-wallet and two-wallet (98.8% unwind) sandwiches incur net losses across all tested slippage tiers. | `test_econ_sandwichAlwaysLoses_tol50`, `test_econ_sandwichAlwaysLoses_tol300`, `test_econ_sandwichAlwaysLoses_tol1000` |
+| Per-pool anti-sniper protection activates on first executed trade and resists pre-liquidity griefing | `launchAt` is stamped independently per `PoolId` only when `gross != 0`. Swaps on empty pools and passive liquidity additions cannot start the timer; every new pool receives its own 10-minute `5% → 0%` decay window. | `test_launchFee_startsOnFirstSwapPerPoolAndDecaysOver10Min`, `test_surgeFee_zeroUnderDeadband_rampsLinearlyToOnePercent`, `test_surgeFee_cannotBeBypassedBySplittingInSameBlock` |
+| LP recapture and dust-stretching vectors are closed | Rewards vest over 24 hours by AM-GM-bounded principal weight `min(sqrt(paid0 * paid1), liquidityDelta)`; the 12-hour `LP_STREAM_MIN` floor triggers only on additions `>= 10%` of remaining unvested rewards; early exits forfeit newly vested MEV rewards; unweighted capital routes to `treasury`; final weighted exit flushes unvested balances to `treasury`. | `test_recapture_narrowOutOfRangePositionGetsNothing`, `test_recapture_narrowCenteredGetsNoEdgeOverFullRange`, `test_extremeTickPreInit_cannotInflateWeight`, `test_weightlessPool_dustBotCannotCaptureUnweightedLpShare`, `test_lastWeightedLpExits_flushesUnvestedStreamToTreasury`, `test_streamMinFloor_newMevVestsAtLeast12Hours`, `test_streamMinFloor_dustCannotStretchExpiringStream` |
+| Base fee cannot be increased post-launch | `setPoolBaseFee` enforces the `0.2%` cap and reverts with `BaseFeeOnlyDown` once `blockOpen[pool].launchAt != 0`. | `test_poolBaseFee_onlyDownOnceTraded` |
+| Minimal external attack surface and compact bytecode | Swaps interact only with `PoolManager` and (on Arbitrum Orbit) `ArbSys` `0x64` with silent fallback to `block.number`. Runtime size is `16,315 B` under standard Solc 0.8.30 without `via_ir`. | `test_guardBlocks_l2WindowWorks`, `test_hookBytecodeFarUnderEip170Limit` |
+
+## 3. Known Limitations and Operational Trade-Offs
+
+1. **Multi-block sandwiches (block `N + 1` or later).** Both `FairFlowGuard` and `openTick` reset at the opening swap of each new guard block (`1` block on Ethereum and Robinhood Chain). An attacker holding open inventory across blocks assumes full external price and arbitrage risk and pays the base fee (plus surge fees on large moves) and pool LP fees, but is not bounded by `FairFlowGuard`. Single-block scope is an intentional design choice to eliminate next-block false positives and preserve 1:1 `V4Quoter` parity.
+2. **High-impact legitimate swaps (`> 0.5%` price displacement in a single block).** A large directional swap moving a pool's tick more than `50` ticks within one block incurs up to `1.0%` in anti-LVR surge fees (at `>= 4.5%` displacement). `V4Quoter` surfaces this charge accurately prior to submission, and splitting large orders across blocks keeps execution within the deadband.
+3. **Same-block opposing retail swaps and same-block CEX-DEX arbitrage.** A swap reversing a sharp move inside the same block executes at `blockOpen` minus `baseFeePips` (with no surcharge below `blockOpen`). Arbitrage restoring pool price parity waits until the next block.
+4. **Opening 10 minutes of a newly trading pool.** All swaps executed during the 10-minute window following a pool's first live trade (`gross > 0`) incur the linearly decaying launch surcharge (`5% → 0%`), reflected 1:1 by `V4Quoter`. After 10 minutes, the surcharge is permanently `0%`. Once a pool holds active liquidity, any small executed swap initiates its 10-minute countdown; teams launching new tokens should seed liquidity immediately before opening public trading.
+5. **Shared LP position keys.** Vault contracts aggregating multiple depositors under a single `(owner, tickLower, tickUpper, salt)` key reset `lastLiquidityAddBlock[pk]` on each deposit, causing withdrawals within `jitWindow` blocks to forfeit MEV stream rewards vested since the most recent deposit. Integrators should assign a distinct `salt` per depositor. Uniswap `PositionManager` NFTs are unaffected (`salt = bytes32(tokenId)`), and LP principal and pool LP fees are never affected regardless.
+6. **Unweighted (one-sided or out-of-range) liquidity.** Because `weight = min(sqrt(paid0 * paid1), liquidityDelta)`, strictly one-sided deposits carry zero reward weight. The corresponding unweighted fraction (`1 - totalWeight / totalCapital`) of captured MEV is directed to `treasury`, preventing a negligible balanced position from sweeping rewards generated by a one-sided pool.
+7. **Permissionless pool creation and non-standard ERC-20 tokens.** Any token pair may initialize with the hook. Swap fees are minted internally as `PoolManager` ERC-6909 claims without executing external ERC-20 transfers. A malicious or reverting ERC-20 token only prevents `withdrawTreasury` for that specific token and cannot impair swaps, LP operations, or other pools.
+8. **Pro-rata dilution of unvested streams.** Unvested rewards in the 24-hour stream accrue proportionally to all weighted liquidity present while vesting occurs. Capturing a material share requires supplying a commensurate share of pool capital over 12–24 hours under standard LP market exposure.

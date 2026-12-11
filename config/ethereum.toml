@@ -1,0 +1,33 @@
+# FairFlow-LF deployment configuration: Ethereum Mainnet.
+# Built by lykos.finance (https://lykos.finance/ | https://t.me/LykosFinance | https://x.com/LykosFinance)
+# Selected automatically by chain ID (script/fairflow-lf/FairFlowBase.sol).
+# Deployed addresses are recorded in deployments/ethereum.json.
+
+[network]
+name = "ethereum"
+chain_id = 1
+
+[uniswap]
+pool_manager = "0x000000000004444c5dc75cB358380D2e3dE08A90"
+position_manager = "0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e"
+quoter = "0x52F0E24D1c21C8A0cB1e5a5dD6198556BD9E1203"
+permit2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
+# Wrapped ETH (note: native ETH pools in Uniswap v4 use address(0), distinct from WETH)
+weth = "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+universal_router = "0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af"
+
+[chain]
+# ArbSys precompile on Arbitrum Orbit chains (L2 block numbers); zero on Ethereum (block.number)
+arb_sys = "0x0000000000000000000000000000000000000000"
+
+[roles]
+# Hook owner (may configure baseFeePips within 0..0.2%; strictly downward after a pool's first swap)
+owner = "0xdAbD0DD280b1f43F9C633169938B9d1b9183D319"
+# Immutable treasury receiving the base fee and treasury share of captured MEV; must accept native ETH
+treasury = "0xE31CaA17A5cc711E2f800c536B52bcd789b46717"
+
+[hook]
+# Anti-JIT MEV-reward forfeit window, blocks (50 x 12 s = ~10 min; never delays LP exits)
+jit_window = 50
+# Chain blocks per guard block (1 x 12 s = 12 s: strict single-block sandwich guard)
+guard_blocks = 1

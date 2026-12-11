@@ -1,0 +1,36 @@
+# Foundry build output
+out/
+cache/
+
+# Script broadcasts and verification artifacts (local forks share chain IDs)
+broadcast/
+verify.json
+
+# Deployment rehearsals on local forks
+deployments/rehearsal-*
+config/local/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Local notes, tooling, and private backups
+*.local.md
+.local/
+.claude/
+.idea/
+.idea
+.vscode/
+.vscode
+.mcp.json
+.bashrc
+.bash_profile
+.profile
+.zshrc
+.zprofile
+.gitconfig
+.ripgreprc
+
+# Third-party reference contracts kept locally only
+reference/
